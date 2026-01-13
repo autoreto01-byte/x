@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Monad Mint</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <style>
+    body {
+      background:#0b0b0b;
+      color:#00ff9c;
+      font-family: monospace;
+      text-align:center;
+      padding:40px;
+    }
+    button, input, select {
+      background:#111;
+      color:#00ff9c;
+      border:1px solid #00ff9c;
+      padding:10px;
+      margin:6px;
+      font-size:16px;
+    }
+    button:hover { cursor:pointer; background:#00ff9c; color:#000; }
+    pre { max-width:600px; margin:20px auto; white-space:pre-wrap; }
+  </style>
+</head>
+
+<body>
+
+  <h2>Monad Mint</h2>
+
+  <p>Contract:<br>
+    <code>0xca15ac41f4b330ef8b14f90eb7f633b59529f64c</code>
+  </p>
+
+  <select id="method">
+    <option value="0">mint(uint256)</option>
+    <option value="1">publicMint(uint256)</option>
+    <option value="2">mint(address,uint256)</option>
+    <option value="3">mint()</option>
+    <option value="4">publicMint()</option>
+  </select>
+  <br>
+
+  <input id="qty" type="number" min="1" value="1">
+  <br>
+
+  <button id="connectBtn">Connect Wallet</button>
+  <button id="mintBtn">Mint</button>
+
+  <pre id="status">Ready.</pre>
+
+  <!-- ethers -->
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+
+  <script>
+    // ================= CONFIG =================
+    const CONTRACT = "0xca15ac41f4b330ef8b14f90eb7f633b59529f64c";
+    const PRICE = "0.0000001"; // MON
+    const CHAIN_ID_HEX = "0x8f"; // 143
+    const RPC = "https://rpc.monad.xyz";
+
+    const METHODS = [
+      { abi: "function mint(uint256 quantity) payable", fn: "mint", args: (q,a)=>[q] },
+      { abi: "function publicMint(uint256 quantity) payable", fn: "publicMint", args:(q,a)=>[q] },
+      { abi: "function mint(address to, uint256 quantity) payable", fn:"mint", args:(q,a)=>[a,q] },
+      { abi: "function mint() payable", fn:"mint", args:()=>[] },
+      { abi: "function publicMint() payable", fn:"publicMint", args:()=>[] },
+    ];
+
+    const status = (m)=>document.getElementById("status").textContent=m;
+
+    async function switchToMonad() {
+      await window.ethereum.request({
+        method:"wallet_switchEthereumChain",
+        params:[{ chainId: CHAIN_ID_HEX }]
+      }).catch(async e=>{
+        if(e.code===4902){
+          await window.ethereum.request({
+            method:"wallet_addEthereumChain",
+            params:[{
+              chainId:CHAIN_ID_HEX,
+              chainName:"Monad Mainnet",
+              rpcUrls:[RPC],
+              nativeCurrency:{name:"MON",symbol:"MON",decimals:18},
+              blockExplorerUrls:["https://monadscan.com"]
+            }]
+          });
+        } else { throw e; }
+      });
+    }
+
+    async function connect() {
+      if(!window.ethereum) throw "No wallet detected";
+      await switchToMonad();
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      await provider.send("eth_requestAccounts",[]);
+      return provider.getSigner();
+    }
+
+    async function mint() {
+      const qty = Number(document.getElementById("qty").value);
+      const idx = Number(document.getElementById("method").value);
+      const signer = await connect();
+      const addr = await signer.getAddress();
+
+      const m = METHODS[idx];
+      const contract = new ethers.Contract(CONTRACT,[m.abi],signer);
+
+      const value = ethers.parseEther(PRICE) * BigInt(qty);
+      status("Minting…");
+
+      const tx = await contract[m.fn](...m.args(qty,addr),{ value });
+      status("TX sent:\n"+tx.hash);
+
+      await tx.wait();
+      status("✅ Mint confirmed\n"+tx.hash);
+    }
+
+    document.getElementById("connectBtn").onclick =
+      ()=>connect().then(s=>status("Connected:\n"+s.address)).catch(e=>status("❌ "+e));
+
+    document.getElementById("mintBtn").onclick =
+      ()=>mint().catch(e=>status("❌ "+(e.message||e)));
+  </script>
+
+</body>
+</html>
